@@ -1,12 +1,37 @@
 import { fetchLeetCodeData } from "../middlewares/fetchLeetcodeData.js";
 import { User } from "../models/user.model.js";
+import { createClient } from "redis";
+
+const redisClient = createClient({
+    socket: {
+        host: "localhost",
+        port: 6379
+    },
+    password: 'password'
+});
+
+redisClient.on('error', (err) => console.error('Redis client error', err));
+
+await redisClient.connect();
 
 export const addUser = async (req, res) => {
     try {
         const { username } = req.body;
-        let user = await User.findOne({username: username});
 
-        if(user) {
+        const cachedData = await redisClient.get(username);
+
+        if (cachedData) {
+            console.log(cachedData)
+            return res.status(400).json({
+                message: "User already registered",
+                success: false
+            })
+        }
+
+        let user = await User.findOne({ username: username });
+
+        if (user) {
+            await redisClient.setEx(username, 300, JSON.stringify(user));
             return res.status(400).json({
                 message: "User already registered",
                 success: false
@@ -15,7 +40,7 @@ export const addUser = async (req, res) => {
 
         user = await fetchLeetCodeData(username);
 
-        if(!user) {
+        if (!user) {
             return res.status(400).json({
                 message: "Invalid username",
                 success: false
@@ -29,6 +54,8 @@ export const addUser = async (req, res) => {
             mediumSolved: user.mediumSolved,
             hardSolved: user.hardSolved
         })
+
+        await redisClient.setEx(username, 300, JSON.stringify(user));
 
         return res.status(200).json({
             user,
@@ -44,9 +71,19 @@ export const getData = async (req, res) => {
     try {
         const username = req.params.username;
 
-        const data = await User.findOne({username: username}).select("-_id -__v")
+        const cachedData = await redisClient.get(username);
 
-        if(!data) {
+        if (cachedData) {
+            console.log(cachedData);
+            return res.status(200).json({
+                cachedData,
+                success: true
+            })
+        }
+
+        const data = await User.findOne({ username: username }).select("-_id -__v")
+
+        if (!data) {
             return res.status(401).json({
                 message: "User not found",
                 success: false
@@ -78,7 +115,7 @@ export const getAllUserData = async (req, res) => {
 
 export const updateUsers = async (req, res) => {
     try {
-        
+
         const users = await User.find();
 
         for (const user of users) {
@@ -89,11 +126,12 @@ export const updateUsers = async (req, res) => {
                     { username: user.username },
                     { ...data }
                 )
-            } catch(error) {
+            } catch (error) {
                 console.log(error);
-                return res.status(400).json({
-                    message: `Failed to update ${user.username}`
-                })
+                continue;
+                // return res.status(400).json({
+                //     message: `Failed to update ${user.username}`
+                // })
             }
         }
 

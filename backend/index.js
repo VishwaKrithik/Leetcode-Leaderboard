@@ -3,6 +3,7 @@ import userRoute from "./routes/user.route.js"
 import dotenv from "dotenv";
 import connectDb from "./utils/db.js";
 import cors from "cors";
+import { startUpdateUsersCron } from "./utils/userUpdater.js";
 
 dotenv.config({});
 
@@ -19,6 +20,8 @@ app.get('/', () => {
 })
 
 app.use("/api/v1/test", userRoute);
+
+startUpdateUsersCron();
 
 app.listen(PORT, () => {
     connectDb();
